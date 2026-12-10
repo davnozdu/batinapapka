@@ -81,6 +81,12 @@ class UpdateTests(unittest.TestCase):
                 (root/'current').unlink();(root/'current').symlink_to(newer.parent.parent.name,target_is_directory=True)
                 self.assertEqual(runtime.executable(root),str(root/'current/bin/cyberdrop-dl'))
 
+    def test_version_parser_tolerates_startup_warnings(self):
+        noisy = ("WARNING  This process should NOT be run with 'sudo'\n\n10.18.0\n")
+        self.assertEqual(runtime.parse_version(noisy), '10.18.0')
+        self.assertEqual(runtime.parse_version('10.18.0'), '10.18.0')
+        self.assertEqual(runtime.parse_version(''), '')
+
     def test_new_bundle_bypasses_old_interval_cache(self):
         with tempfile.TemporaryDirectory() as temp:
             import time

@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.error
@@ -35,10 +36,15 @@ try:
     else:
         raise AssertionError('Web service did not start')
     assert b'Cyberdrop' in request('/')
-    bundled = docker('exec', container, '/opt/cyberdrop/venv/bin/cyberdrop-dl', '--version')
+    # Cyberdrop prints startup warnings (e.g. "should NOT be run with 'sudo'"
+    # when the image runs as root) next to the version, so extract the number.
+    bundled = docker('exec', container, 'sh', '-c',
+                     '/opt/cyberdrop/venv/bin/cyberdrop-dl --version 2>&1')
     print('Bundled Cyberdrop:', bundled)
+    detected = re.findall(r'\b\d+\.\d+\.\d+\b', bundled)
+    assert detected, bundled
     if os.environ.get('EXPECTED_CYBERDROP_VERSION'):
-        assert bundled == os.environ['EXPECTED_CYBERDROP_VERSION'], bundled
+        assert detected[-1] == os.environ['EXPECTED_CYBERDROP_VERSION'], bundled
     assert json.loads(request('/api/telegram')) == {'enabled':False,'configured':False,'allowed_user_ids':[]}
     # An older runtime venv from the previous image must not shadow the new bundle.
     docker('exec', '-u', 'smoke', container, 'python', '-c',

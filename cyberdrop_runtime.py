@@ -27,6 +27,29 @@ def stable_version(value):
     return None
 
 
+def parse_version(output):
+    """Extract the version from `--version`, which also carries log warnings.
+
+    Cyberdrop prints startup warnings on the same stream (for example
+    "This process should NOT be run with 'sudo'" when the image runs as
+    root), so the raw output is never exactly the version.
+    """
+    for line in reversed((output or '').splitlines()):
+        if stable_version(line.strip()):
+            return line.strip()
+    found = re.findall(r'\d+\.\d+\.\d+', output or '')
+    return found[-1] if found else ''
+
+
+def detect_version(command, timeout=30):
+    try:
+        output = subprocess.check_output([command, '--version'], timeout=timeout, text=True,
+                                         stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as exc:
+        output = exc.output or ''
+    return parse_version(output)
+
+
 def executable(root):
     current = root / 'current' / 'bin' / 'cyberdrop-dl'
     bundled = Path(os.environ.get('CYBERDROP_BUNDLED', '/opt/cyberdrop/venv/bin/cyberdrop-dl'))
@@ -58,12 +81,12 @@ def update(root):
             return
         version = None if new_bundle else status.get('version')
         try:
-            if not version:
-                version = subprocess.check_output([executable(root), '--version'], timeout=30, text=True).strip()
+            if not stable_version(version):
+                version = detect_version(executable(root)) or None
             if os.environ.get('CYBERDROP_AUTO_UPDATE', '1').lower() not in ('0', 'false', 'no'):
                 with urllib.request.urlopen('https://pypi.org/pypi/cyberdrop-dl-patched/json', timeout=20) as response:
                     latest = json.load(response)['info']['version']
-                if latest not in version.split():
+                if latest != version:
                     target = root / f'venv-{latest}-{uuid.uuid4().hex[:8]}'
                     run_checked([sys.executable, '-m', 'venv', str(target)], 120)
                     run_checked([str(target / 'bin/pip'), 'install', '--disable-pip-version-check',
@@ -81,7 +104,7 @@ def update(root):
                     link.symlink_to(target.name, target_is_directory=True)
                     os.replace(link, root / 'current')
                     version = latest
-            message = f'Cyberdrop: {version} · автоматическое обновление перед загрузкой (интервал {interval} с)'
+            message = f'Cyberdrop: {version or "неизвестно"} · автоматическое обновление перед загрузкой (интервал {interval} с)'
         except Exception as exc:
             LOG.exception('Update failed; retaining working Cyberdrop')
             message = f'Обновление Cyberdrop не удалось; сохранена рабочая версия {version or "из образа"}: {exc}'
